@@ -45,9 +45,10 @@
     "ticket": "SR-39877",
     "ticket_status": "closed",
     "reasons": [
-      "Legal threat (consumer forum).",
-      "SR-39877 is marked closed (4 Dec 2026) yet the customer reports the fault again, so it likely needs reopening.",
-      "Customer says this is the third visit and left a phone number: call, do not email."
+      "Legal threat or legal language. A person must handle this.",
+      "SR-39877 is marked closed (4 Dec 2026) yet the customer is writing about it, so it may need reopening.",
+      "Customer says this is the third time.",
+      "Customer left a phone number: call, do not only email."
     ],
     "draft_reply": null
   },
@@ -129,8 +130,8 @@
     "ticket": "SR-40141",
     "ticket_status": "awaiting_documents",
     "reasons": [
-      "Customer emailed a government ID number. Quarantine the email and keep it away from the model.",
-      "Ticket SR-40141 is waiting for documents (status awaiting_documents)."
+      "Customer emailed an ID or card number. Quarantine the email and keep it away from the model.",
+      "Ticket SR-40141 status is awaiting_documents."
     ],
     "draft_reply": "Hello,\n\nThank you for the documents for SR-40141. For your safety, please do not email ID numbers such as Aadhaar. Our team will tell you how to share documents securely.\n\nKelvin Home Appliances Support"
   },
@@ -181,7 +182,7 @@
       "Possible fire or electrical hazard. Needs a person today.",
       "Draft only holds the customer safely. Send it once someone owns the callback."
     ],
-    "draft_reply": "Hello,\n\nThank you for telling us, and for unplugging the microwave. Please keep it unplugged and do not use it until our team has checked it. A person from our team will contact you about the next step.\n\nKelvin Home Appliances Support"
+    "draft_reply": "Hello,\n\nThank you for telling us. Please stop using the appliance, and if it is safe to do so, switch it off and unplug it. A person from our team will contact you about the next step.\n\nKelvin Home Appliances Support"
   },
   {
     "id": "m12",
@@ -327,8 +328,8 @@
     "ticket": "SR-40093",
     "ticket_status": "closed",
     "reasons": [
-      "Allegation that a technician was rude and asked for cash. Investigate before replying.",
-      "Do not answer 'is this your policy?' without a person approving the words."
+      "Complaint about staff conduct. Investigate before replying.",
+      "Money is alleged. A person must approve any words about policy."
     ],
     "draft_reply": null
   },

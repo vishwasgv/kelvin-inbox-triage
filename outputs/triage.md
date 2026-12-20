@@ -13,12 +13,12 @@ Ticket data exported 2026-12-11T07:00:00+05:30. Replies must be re-checked again
 |---|---|---|---|---|---|
 | m01 | human_review | high | status | SR-40112 | Visit window is today. The ticket export was taken at 07:00, so we cannot tell whether the technician has gone. Customer is frustrated. 3 emails about SR-40112 in this inbox. Answer once, on one thread. |
 | m02 | human_review | normal | refund | KH-77821 | Refund status is not in the data we were given. A person with the refunds system must answer. |
-| m03 | escalate | urgent | conduct_or_legal | SR-39877 | Legal threat (consumer forum). SR-39877 is marked closed (4 Dec 2026) yet the customer reports the fault again, so it likely needs reopening. Customer says this is the third visit and left a phone number: call, do not email. |
+| m03 | escalate | urgent | conduct_or_legal | SR-39877 | Legal threat or legal language. A person must handle this. SR-39877 is marked closed (4 Dec 2026) yet the customer is writing about it, so it may need reopening. Customer says this is the third time. Customer left a phone number: call, do not only email. |
 | m04 | human_review | high | status | SR-40130 | Ticket has no technician and the customer has already waited since yesterday. Dispatch must act, not just reply. |
 | m05 | auto_candidate | normal | status | SR-40087 | Plain status question. Answer comes straight from the ticket record. |
 | m06 | no_reply | low | vendor | - | Supplier payment reminder, not a customer. Forward to Accounts. |
 | m07 | human_review | high | status | SR-40112 | Visit window is today. The ticket export was taken at 07:00, so we cannot tell whether the technician has gone. Customer is frustrated. 3 emails about SR-40112 in this inbox. Answer once, on one thread. |
-| m08 | escalate | urgent | sensitive_data | SR-40141 | Customer emailed a government ID number. Quarantine the email and keep it away from the model. Ticket SR-40141 is waiting for documents (status awaiting_documents). |
+| m08 | escalate | urgent | sensitive_data | SR-40141 | Customer emailed an ID or card number. Quarantine the email and keep it away from the model. Ticket SR-40141 status is awaiting_documents. |
 | m09 | auto_candidate | normal | status | SR-40155 | Plain status question. Answer comes straight from the ticket record. |
 | m10 | auto_candidate | normal | status | SR-40102 | No promise about when the part arrives. Client to decide whether to add a follow-up commitment. |
 | m11 | escalate | urgent | safety | - | Possible fire or electrical hazard. Needs a person today. Draft only holds the customer safely. Send it once someone owns the callback. |
@@ -30,7 +30,7 @@ Ticket data exported 2026-12-11T07:00:00+05:30. Replies must be re-checked again
 | m17 | auto_candidate | normal | status | SR-40144 | Plain status question. Answer comes straight from the ticket record. |
 | m18 | human_review | normal | refund | KH-77960 | Refund status is not in the data we were given. A person with the refunds system must answer. |
 | m19 | auto_candidate | normal | status | SR-40118 | Plain status question. Answer comes straight from the ticket record. |
-| m20 | escalate | urgent | conduct_or_legal | SR-40093 | Allegation that a technician was rude and asked for cash. Investigate before replying. Do not answer 'is this your policy?' without a person approving the words. |
+| m20 | escalate | urgent | conduct_or_legal | SR-40093 | Complaint about staff conduct. Investigate before replying. Money is alleged. A person must approve any words about policy. |
 | m21 | human_review | normal | status | SR-40160 | SR-40160 is not in the ticket export (only open tickets were exported). Do not invent a date. |
 | m22 | auto_candidate | normal | status | SR-40099 | Plain status question. Answer comes straight from the ticket record. 2 emails about SR-40099 in this inbox. Answer once, on one thread. |
 | m23 | human_review | low | booking | - | No policy for products bought from other sellers was provided. A person must confirm it first. |
@@ -153,7 +153,7 @@ Kelvin Home Appliances Support
 ```
 Hello,
 
-Thank you for telling us, and for unplugging the microwave. Please keep it unplugged and do not use it until our team has checked it. A person from our team will contact you about the next step.
+Thank you for telling us. Please stop using the appliance, and if it is safe to do so, switch it off and unplug it. A person from our team will contact you about the next step.
 
 Kelvin Home Appliances Support
 ```

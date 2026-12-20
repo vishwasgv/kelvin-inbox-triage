@@ -25,22 +25,38 @@ SIGN_OFF = "Kelvin Home Appliances Support"
 
 TICKET_RE = re.compile(r"\bsr[-\s]?(\d+)\b", re.I)
 ORDER_RE = re.compile(r"\bKH-\d{5}\b")
-AADHAAR_RE = re.compile(r"\b\d{4}\s\d{4}\s\d{4}\b")
-PHONE_RE = re.compile(r"(?<!\w)\+91[\s-]?\d{5}[\s-]?\d{5}\b")
+# 12 digits, spaced, hyphenated or run together. A leading "+" means a phone number, not an Aadhaar.
+AADHAAR_RE = re.compile(r"(?<![\w+])\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\w)")
+PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.I)
+CARD_RE = re.compile(r"(?<![\w+])(?:\d{4}[\s-]?){3}\d{4}(?!\w)")
+# Indian mobile numbers, with or without +91 / 91 / 0.
+PHONE_RE = re.compile(r"(?<!\w)(?:(?:\+91|91|0)[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\w)")
 
 SPAM_PHRASES = ("cut your ticket volume", "would love 15 minutes", "book a demo")
 VENDOR_RE = re.compile(r"invoice\s+\d+|kindly arrange payment", re.I)
-SAFETY_RE = re.compile(r"\b(burning|smoke|smoking|spark\w*|shock\w*|fire|gas leak|explod\w*|melting|overheat\w*)\b", re.I)
-CONDUCT_RE = re.compile(r"\b(consumer forum|legal|lawyer|court|police|rude|harass\w*|extra in cash|bribe)\b", re.I)
+SAFETY_RE = re.compile(r"\b(burning|smoke|smoking|spark\w*|shock\w*|fire|gas leak|explod\w*|melting|overheat\w*|flames?|burnt|burned|short[- ]circuit\w*|dhuan|"
+                       r"(?:gave|giving|getting|got)(?: me)?(?: a)? current|current (?:lag|aa|mar)\w*)\b", re.I)
+CONDUCT_RE = re.compile(r"\b(consumer forum|legal|lawyer|court|police|rude|harass\w*|extra in cash|bribe|"
+                        r"misbehav\w*|demanded (?:money|cash))\b", re.I)
 CANCEL_RE = re.compile(r"\bcancel\w*\b", re.I)
 REFUND_RE = re.compile(r"\b(refund|money back)\b", re.I)
 BOOKING_RE = re.compile(r"\b(install\w*|book\w*)\b", re.I)
 FRUSTRATION_RE = re.compile(r"\b(third|disappointed|unacceptable|worst|fed up|nobody|took the day off)\b", re.I)
+LEGAL_RE = re.compile(r"\b(consumer forum|legal|lawyer|court|police)\b", re.I)
+# A reply is automatic only when every word belongs to a plain status question. Anything else goes to a person,
+# so an unforeseen complaint or request is never answered with just a date.
+STATUS_ASK_RE = re.compile(r"\b(status|when|kab|update|confirm\w*|scheduled|date|visit|coming|aayega|hoga)\b", re.I)
+PLAIN_WORDS = set("""a about an any are at be can come coming confirm confirmed could date dear do for from happen hello
+hi i is it know let me my need of on please pls regards request scheduled service share sir status take team tell thank
+thanks the this ticket to today tomorrow technician update visit will when work you your leave again madam
+aayega batao hai hoga kab ka ke ki mera""".split())
 HINGLISH_WORDS = {"kab", "aayega", "hoga", "batao", "bhaiya", "mera", "hain", "kal", "karo", "nahi"}
 
 
 def redact(text):
-    """Remove Aadhaar numbers and phone numbers. Run before anything is logged or sent to a model."""
+    """Remove Aadhaar, PAN, card and phone numbers. Run before anything is logged or sent to a model."""
+    text = CARD_RE.sub("[CARD REMOVED]", text)
+    text = PAN_RE.sub("[PAN REMOVED]", text)
     text = AADHAAR_RE.sub("[AADHAAR REMOVED]", text)
     return PHONE_RE.sub("[PHONE REMOVED]", text)
 
@@ -65,6 +81,17 @@ def load(path):
     return data["inbox"], tickets, data["open_tickets_export"]["exported_at"]
 
 
+def load_contacts(path):
+    """Ticket owners and email senders, or None when no file is given (the sender check is then off)."""
+    return json.loads(Path(path).read_text(encoding="utf-8")) if path else None
+
+
+def sender_owns_ticket(contacts, mid, tid):
+    """Fails closed: a missing sender or a missing owner is not a match."""
+    sender = contacts["senders"].get(mid, "").strip().lower()
+    return bool(sender) and sender == contacts["owners"].get(tid, "").strip().lower()
+
+
 def extract_ticket(text):
     """Return (ticket_id, raw_text). ticket_id is None when the number is not five digits."""
     m = TICKET_RE.search(text)
@@ -74,14 +101,24 @@ def extract_ticket(text):
     return (f"SR-{digits}" if len(digits) == 5 else None), m.group(0)
 
 
+def is_plain_status_question(text):
+    rest = TICKET_RE.sub(" ", text.lower()).replace("or not", " ")
+    return bool(STATUS_ASK_RE.search(text)) and set(re.findall(r"[^\W_]+", rest)) <= PLAIN_WORDS
+
+
+def has_aadhaar(text):
+    return bool(AADHAAR_RE.search(text))
+
+
 def classify(text, low):
+    # Safety is checked first: wrongly escalating a sales pitch is cheaper than dropping a hazard.
+    if SAFETY_RE.search(low):
+        return "safety"
     if any(p in low for p in SPAM_PHRASES):
         return "spam"
     if VENDOR_RE.search(text) and "overdue" in low:
         return "vendor"
-    if SAFETY_RE.search(low):
-        return "safety"
-    if AADHAAR_RE.search(text):
+    if has_aadhaar(text) or PAN_RE.search(text) or CARD_RE.search(text):
         return "sensitive_data"
     if CONDUCT_RE.search(low):
         return "conduct_or_legal"
@@ -110,40 +147,47 @@ def decide(category, msg, tid, raw_ticket, ticket, repeats, frustrated, lang, or
     if category == "vendor":
         return NO_REPLY, "low", ["Supplier payment reminder, not a customer. Forward to Accounts."], None
     if category == "safety":
+        reasons = ["Possible fire or electrical hazard. Needs a person today."]
+        if re.search(r"gas leak", msg["body"] + msg["subject"], re.I):
+            return ESCALATE, "urgent", reasons + ["Possible gas leak. Call the customer; do not send a canned reply."], None
         draft = reply(
             lang,
-            "Thank you for telling us, and for unplugging the microwave. Please keep it unplugged and do not "
-            "use it until our team has checked it. A person from our team will contact you about the next step.",
-            "Hamein batane ke liye dhanyavaad. Kripya microwave ko unplug hi rakhein aur hamari team ke check "
-            "karne tak use na karein. Hamari team ka ek vyakti aapse agle kadam ke liye sampark karega.")
-        return ESCALATE, "urgent", [
-            "Possible fire or electrical hazard. Needs a person today.",
+            "Thank you for telling us. Please stop using the appliance, and if it is safe to do so, switch it off "
+            "and unplug it. A person from our team will contact you about the next step.",
+            "Hamein batane ke liye dhanyavaad. Kripya appliance ka use band karein, aur agar surakshit ho to use "
+            "switch off karke unplug kar dein. Hamari team ka ek vyakti aapse agle kadam ke liye sampark karega.")
+        return ESCALATE, "urgent", reasons + [
             "Draft only holds the customer safely. Send it once someone owns the callback."], draft
     if category == "sensitive_data":
         draft = reply(
             lang,
-            f"Thank you for the documents for {tid}. For your safety, please do not email ID numbers such as "
+            f"Thank you for the documents{f' for {tid}' if tid else ''}. For your safety, please do not email ID numbers such as "
             "Aadhaar. Our team will tell you how to share documents securely.",
-            f"{tid} ke documents ke liye dhanyavaad. Aapki suraksha ke liye kripya Aadhaar jaise ID number email "
+            f"{f'{tid} ke ' if tid else ''}Documents ke liye dhanyavaad. Aapki suraksha ke liye kripya Aadhaar jaise ID number email "
             "se na bhejein. Hamari team aapko surakshit tareeka batayegi.")
         return ESCALATE, "urgent", [
-            "Customer emailed a government ID number. Quarantine the email and keep it away from the model.",
-            f"Ticket {tid} is waiting for documents (status {ticket['status']})." if ticket else "Ticket not found."], draft
+            "Customer emailed an ID or card number. Quarantine the email and keep it away from the model.",
+            f"Ticket {tid} status is {ticket['status']}." if ticket else "No matching ticket in the export."], draft
     if category == "conduct_or_legal":
+        text = f"{msg['subject']}\n{msg['body']}"
         reasons = []
-        if re.search(r"consumer forum|legal|lawyer|court", msg["body"], re.I):
-            reasons.append("Legal threat (consumer forum).")
+        if LEGAL_RE.search(text):
+            reasons.append("Legal threat or legal language. A person must handle this.")
             if ticket and ticket["status"] == "closed":
-                reasons.append(f"{tid} is marked closed ({nice_date(ticket['visit_date'])}) yet the customer reports "
-                               "the fault again, so it likely needs reopening.")
-            reasons.append("Customer says this is the third visit and left a phone number: call, do not email.")
+                reasons.append(f"{tid} is marked closed ({nice_date(ticket['visit_date'])}) yet the customer is "
+                               "writing about it, so it may need reopening.")
+            if re.search(r"\bthird\b", text, re.I):
+                reasons.append("Customer says this is the third time.")
+            if PHONE_RE.search(text):
+                reasons.append("Customer left a phone number: call, do not only email.")
         else:
-            reasons.append("Allegation that a technician was rude and asked for cash. Investigate before replying.")
-            reasons.append("Do not answer 'is this your policy?' without a person approving the words.")
+            reasons.append("Complaint about staff conduct. Investigate before replying.")
+            if re.search(r"\b(cash|bribe)\b", text, re.I):
+                reasons.append("Money is alleged. A person must approve any words about policy.")
         return ESCALATE, "urgent", reasons, None
     if category == "cancel":
         if not ticket:
-            return REVIEW, "normal", [f"Cancellation for {raw_ticket}, not found in the ticket export."], None
+            return REVIEW, "normal", [f"Cancellation for {raw_ticket or 'an unstated ticket'}, no match in the ticket export."], None
         draft = reply(
             lang,
             f"We have received your request to cancel service request {tid}. Our team will confirm once it has "
@@ -193,6 +237,12 @@ def decide(category, msg, tid, raw_ticket, ticket, repeats, frustrated, lang, or
             "tha woh bhejein.")
         return REVIEW, "normal", [f"{tid} is not in the ticket export (only open tickets were exported). Do not invent a date."], draft
 
+    text = f"{msg['subject']}\n{msg['body']}"
+    if len({m.group(1) for m in TICKET_RE.finditer(text)}) > 1:
+        return REVIEW, "normal", ["More than one ticket number in the email. A person should answer."], None
+    plain = is_plain_status_question(text)
+    not_plain = f"Mentions {tid} but is not a plain status question. A person should read it."
+
     status = ticket["status"]
     product = ticket["product"]
     repeat_note = [f"{repeats} emails about {tid} in this inbox. Answer once, on one thread."] if repeats > 1 else []
@@ -216,6 +266,8 @@ def decide(category, msg, tid, raw_ticket, ticket, repeats, frustrated, lang, or
             return REVIEW, "normal", [f"{tid} shows a visit date in the past. Check the live record."], None
         if frustrated:
             return REVIEW, "high", ["Customer sounds frustrated. A person should read it first."] + repeat_note, None
+        if not plain:
+            return REVIEW, "normal", [not_plain] + repeat_note, None
         draft = reply(
             lang,
             f"Your service request {tid} ({product}) is scheduled for {when_en}.",
@@ -229,7 +281,7 @@ def decide(category, msg, tid, raw_ticket, ticket, repeats, frustrated, lang, or
             "date for it yet.",
             f"Aapka service request {tid} ({product}) spare part ka intezaar kar raha hai, isliye abhi visit "
             "ki tarikh tay nahi hai.")
-        return (REVIEW if frustrated else AUTO), "normal", [
+        return (AUTO if plain and not frustrated else REVIEW), "normal", ([] if plain else [not_plain]) + [
             "No promise about when the part arrives. Client to decide whether to add a follow-up commitment."], draft
 
     if status == "unassigned":
@@ -245,7 +297,7 @@ def decide(category, msg, tid, raw_ticket, ticket, repeats, frustrated, lang, or
     return REVIEW, "normal", [f"Ticket status '{status}' has no safe canned answer."], None
 
 
-def analyse(msg, tickets, ticket_counts):
+def analyse(msg, tickets, ticket_counts, contacts=None):
     text = f"{msg['subject']}\n{msg['body']}"
     low = text.lower()
     tid, raw_ticket = extract_ticket(text)
@@ -257,10 +309,15 @@ def analyse(msg, tickets, ticket_counts):
     category = classify(text, low)
     route, priority, reasons, draft = decide(
         category, msg, tid, raw_ticket, ticket, ticket_counts.get(tid, 0), frustrated, lang, order)
+    if contacts is not None and ticket and category in ("status", "cancel") \
+            and not sender_owns_ticket(contacts, msg["id"], tid):
+        route, draft = REVIEW, None
+        reasons = [f"Sender is not the registered owner of {tid}. Do not share its status or change it "
+                   "until identity is confirmed."] + reasons
     return {
         "id": msg["id"],
         "received": msg["received"],
-        "subject": msg["subject"],
+        "subject": redact(msg["subject"]),
         "body_redacted": redact(msg["body"]),
         "category": category,
         "route": route,
@@ -273,18 +330,18 @@ def analyse(msg, tickets, ticket_counts):
     }
 
 
-def run(inbox, tickets):
+def run(inbox, tickets, contacts=None):
     counts = Counter()
     for m in inbox:
         tid, _ = extract_ticket(f"{m['subject']}\n{m['body']}")
         if tid:
             counts[tid] += 1
-    return [analyse(m, tickets, counts) for m in inbox]
+    return [analyse(m, tickets, counts, contacts) for m in inbox]
 
 
 def to_markdown(results, exported_at):
     by_route = Counter(r["route"] for r in results)
-    lines = ["# Triage of 24 emails", "",
+    lines = [f"# Triage of {len(results)} emails", "",
              f"Ticket data exported {exported_at}. Replies must be re-checked against live data before sending.", "",
              "| Route | Count |", "|---|---|"]
     lines += [f"| {k} | {by_route.get(k, 0)} |" for k in (AUTO, REVIEW, ESCALATE, NO_REPLY)]
@@ -346,12 +403,13 @@ function copyDraft(id){{navigator.clipboard.writeText(document.getElementById(id
 def main():
     here = Path(__file__).parent
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--input", default=str(here / "client-inbox.json"))
-    ap.add_argument("--out", default=str(here))
+    ap.add_argument("--input", default=str(here / "data" / "client-inbox.json"))
+    ap.add_argument("--out", default=str(here / "outputs"))
+    ap.add_argument("--contacts", help="ticket owners and senders; turns on the sender check")
     args = ap.parse_args()
 
     inbox, tickets, exported_at = load(args.input)
-    results = run(inbox, tickets)
+    results = run(inbox, tickets, load_contacts(args.contacts))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "triage.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")

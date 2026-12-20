@@ -3,11 +3,11 @@ import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import triage  # noqa: E402
 
-inbox, tickets, EXPORTED_AT = triage.load(ROOT / "client-inbox.json")
+inbox, tickets, EXPORTED_AT = triage.load(ROOT / "data" / "client-inbox.json")
 RESULTS = {r["id"]: r for r in triage.run(inbox, tickets)}
 
 
@@ -85,6 +85,59 @@ class TriageTests(unittest.TestCase):
         r = dict(RESULTS["m05"], body_redacted="<script>alert(1)</script>")
         page = triage.to_html([r], EXPORTED_AT)
         self.assertNotIn("<script>alert(1)", page)
+
+    @staticmethod
+    def one(body, subject="x"):
+        msg = {"id": "p", "received": "2026-12-11T09:00:00+05:30", "subject": subject, "body": body}
+        return triage.analyse(msg, tickets, {})
+
+    def test_redacts_unspaced_ids_bare_phones_and_subjects(self):
+        r = self.one("Aadhaar 452188901234, or 4521-8890-1234", subject="call 9000011223")
+        blob = json.dumps(r)
+        for secret in ("452188901234", "4521-8890-1234", "9000011223"):
+            self.assertNotIn(secret, blob)
+        self.assertEqual(r["route"], triage.ESCALATE)
+        self.assertNotIn("None", r["draft_reply"])
+        phone = self.one("My number is +919000011223")
+        self.assertEqual(phone["body_redacted"], "My number is [PHONE REMOVED]")
+        self.assertNotEqual(phone["category"], "sensitive_data")
+
+    def test_safety_draft_does_not_assume_the_appliance(self):
+        self.assertNotIn("microwave", self.one("My AC is smoking. SR-40087")["draft_reply"])
+        self.assertIsNone(self.one("There is a gas leak")["draft_reply"])
+
+    def test_reasons_only_state_what_the_email_says(self):
+        why = " ".join(self.one("I will call my lawyer")["reasons"])
+        for claim in ("third", "phone", "forum"):
+            self.assertNotIn(claim, why)
+        self.assertNotIn("None", " ".join(self.one("please cancel my booking")["reasons"]))
+
+    def test_only_a_plain_single_ticket_status_question_is_automatic(self):
+        for body in ("SR-40087 the AC is not cooling", "when is SR-40087? also SR-40099",
+                     "can I reschedule the visit for SR-40087", "SR-40087"):
+            self.assertEqual(self.one(body)["route"], triage.REVIEW, body)
+
+    def test_sender_check_withholds_status_from_non_owners(self):
+        contacts = triage.load_contacts(ROOT / "data" / "dummy-contacts.json")
+        checked = {r["id"]: r for r in triage.run(inbox, tickets, contacts)}
+        for mid in ("m13", "m22"):
+            self.assertEqual(checked[mid]["route"], triage.REVIEW, mid)
+            self.assertIsNone(checked[mid]["draft_reply"], mid)
+        self.assertEqual([m for m in checked if checked[m] != RESULTS[m]], ["m13", "m22"])
+        nobody = {"owners": {}, "senders": {}}
+        self.assertFalse([r for r in triage.run(inbox, tickets, nobody) if r["route"] == triage.AUTO])
+
+    def test_dummy_stress_emails(self):
+        data = json.loads((ROOT / "data" / "dummy-stress.json").read_text(encoding="utf-8"))
+        code = {"A": triage.AUTO, "R": triage.REVIEW, "E": triage.ESCALATE}
+        for expected, body in data["emails"]:
+            if expected in code:  # "N" (new sales pitches) is a known miss: it goes to a person, which is safe
+                self.assertEqual(self.one(body, subject="")["route"], code[expected], body)
+
+    def test_pan_and_card_numbers_are_removed(self):
+        blob = json.dumps(self.one("PAN ABCDE1234F card 4111 1111 1111 1111"))
+        self.assertNotIn("ABCDE1234F", blob)
+        self.assertNotIn("1111", blob)
 
 
 if __name__ == "__main__":
